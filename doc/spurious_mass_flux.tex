@@ -41,8 +41,9 @@ The solver is \code{HLLD\_DYNGR} in \code{src/dyn\_grmhd/rsolvers/hlld\_dyn\_grm
 branch contains no HLLD solver. The method is described by
 \href{https://doi.org/10.1103/gbdx-b934}{Fields, Wong \& Stone (2026, Phys.\ Rev.\ D 114, 123001)};
 equation numbers below refer to that paper. The routine and its two helper files are included
-in \code{athenak/} byte for byte (BSD 3-clause licence), and the script checks their SHA-256
-digests.
+in \code{athenak/} byte for byte (BSD 3-clause licence). Run on its own, without that folder,
+the script downloads the same three files from GitHub at this commit; either way it checks
+their SHA-256 digests before compiling.
 
 In flat spacetime the routine's tetrad is the identity and the face is at rest. For a face
 normal to $x$ it proceeds as follows.
@@ -183,7 +184,12 @@ state or bracketing the root would avoid this particular root.
 python3 spurious_mass_flux.py
 \end{verbatim}
 needs Python~3.6 or later and a C++17 compiler (\code{g++} by default; set \code{CXX} to use
-another). The script checks the digests of the three AthenaK files, extracts
+another). The script can be copied into any directory and run there. It takes the three
+AthenaK files from an AthenaK checkout named with \code{-{}-athenak PATH}, from the copies in
+\code{athenak/} next to it, or else downloads them from GitHub at the pinned commit (about
+100\,kB; \code{-{}-download} forces this). The bundled copies are kept because the commit sits on
+an unmerged pull-request branch that may be rebased. The script checks the digests of the
+three files, extracts
 \code{HLLD\_DYNGR} and the helpers it calls without changing them, and adds a short adapter that
 supplies the AthenaK types and functions they use (a flat metric, a $\Gamma=4/3$ ideal gas,
 single-face array views). A second, instrumented copy of the routine records the values in

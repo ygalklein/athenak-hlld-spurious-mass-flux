@@ -13,9 +13,25 @@ python3 spurious_mass_flux.py
 ```
 
 You need Python 3.6 or later (standard library only) and a C++17 compiler. The compiler is
-`g++` by default; set `CXX` to use another. It runs in about two seconds and needs no
-AthenaK build, Kokkos, MPI or GPU. The output should match
-[`expected_output.txt`](expected_output.txt).
+`g++` by default; set `CXX` to use another. It runs in a few seconds and needs no AthenaK
+build, Kokkos, MPI or GPU. The output should match
+[`expected_output.txt`](expected_output.txt), apart from the compiler line and the line that
+says where the source files came from.
+
+The script also runs on its own: copy `spurious_mass_flux.py` into any directory and run it
+there. It needs three AthenaK source files from the tested commit and takes them from the
+first of these:
+
+1. an AthenaK checkout you name with `--athenak PATH`;
+2. the copies bundled in [`athenak/`](athenak/) next to the script, in a clone of this
+   repository;
+3. a download from GitHub at the pinned commit, about 100 kB, kept in memory. This is what
+   happens when the script runs on its own, or when you pass `--download`.
+
+Whichever route it takes, the script checks the SHA-256 digests of the three files before
+compiling anything, so every route compiles the same code. The bundled copies stay in the
+repository because the commit is on an unmerged pull-request branch that may be rebased; they
+also let the example run without network access.
 
 ## The problem
 
@@ -87,7 +103,7 @@ It does not show how often such states occur in production simulations.
 
 `spurious_mass_flux.py` does the following:
 
-1. It checks the SHA-256 digests of the three AthenaK files in `athenak/`.
+1. It finds the three AthenaK files (see above) and checks their SHA-256 digests.
 2. It extracts the face routine `HLLD_DYNGR` and the helpers it calls, without changing them.
 3. It adds a short adapter that supplies the AthenaK types and functions they use: a flat
    metric, a $\Gamma = 4/3$ ideal gas and single-face array views.
@@ -102,12 +118,15 @@ it returns exactly what the unchanged routine returns.
 | file | contents |
 | --- | --- |
 | `spurious_mass_flux.py` | the example (adapter, driver, build and run) |
-| `expected_output.txt` | output of a run with g++ 8.5.0 |
+| `expected_output.txt` | output of a run with g++ 8.5.0 and the bundled files |
 | `doc/spurious_mass_flux.tex`, `.pdf` | construction of the problem, expected result and diagnosis |
 | `athenak/src/dyn_grmhd/rsolvers/hlld_dyn_grmhd.hpp` | the HLLD face routine (unchanged) |
 | `athenak/src/dyn_grmhd/rsolvers/flux_dyn_grmhd.hpp` | its helpers (unchanged) |
 | `athenak/src/eos/primitive_solver_hyd.hpp` | source of the fast-speed function (unchanged) |
 | `athenak/LICENSE` | AthenaK's BSD 3-clause licence, which covers the three files above |
+
+The three files under `athenak/` are byte-identical copies from the tested commit; the script
+downloads them when they are absent.
 
 ## Provenance
 

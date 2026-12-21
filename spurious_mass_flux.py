@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
 """Minimal working example: a spurious mass flux from the AthenaK HLLD face solver.
 
-    python3 spurious_mass_flux.py
+    python3 spurious_mass_flux.py                  # in any directory
+    python3 spurious_mass_flux.py --athenak PATH   # use an AthenaK checkout at d747990
+    python3 spurious_mass_flux.py --download       # fetch the AthenaK files even if bundled
 
 The HLLD Riemann solver for dynamical-spacetime GRMHD in AthenaK (pull request #808,
 "HLLD for DynGRMHD", head commit d7479900753285ee572606957bea51a6ecee5a02) is the solver
 described in Fields, Wong & Stone, Phys. Rev. D 114, 123001 (2026), arXiv:2609.06150.
-This script compiles its face routine, HLLD_DYNGR, *unchanged* (the three AthenaK files in
-athenak/ are byte-identical to that commit; their SHA-256 digests are checked below) and
-evaluates it on one interface in flat spacetime with an ideal gas.
+This script compiles its face routine, HLLD_DYNGR, *unchanged* and evaluates it on one
+interface in flat spacetime with an ideal gas.
+
+The script needs three AthenaK source files from that commit.  It takes them from the first of
+  1. an AthenaK checkout named with --athenak PATH,
+  2. the copies bundled in athenak/ next to this script (in the example's repository),
+  3. a download from GitHub at the pinned commit (about 100 kB; used when the script is run on
+     its own, or with --download),
+and checks their SHA-256 digests (below) before compiling anything, so every route compiles
+exactly the same code.  The bundled copies are kept because the commit sits on an unmerged
+pull-request branch, which can be rebased.
 
 The test problem is a symmetric collision: two identical states moving towards each other
 with equal speed, with the same magnetic field on both sides.  Spatial inversion through a
@@ -21,17 +31,20 @@ g++ unless the environment variable CXX names another one.  No AthenaK build, Ko
 GPU is needed: a small adapter (SHIM below) supplies the few AthenaK types and functions the
 routine calls, with a flat metric and a Gamma = 4/3 ideal-gas equation of state.
 """
+import argparse
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ATHENAK = HERE / 'athenak' / 'src'
+BUNDLED = HERE / 'athenak' / 'src'
 REVISION = 'd7479900753285ee572606957bea51a6ecee5a02'
+RAW_URL = 'https://raw.githubusercontent.com/IAS-Astrophysics/athenak/%s/src/%s'
 DIGESTS = {
     'dyn_grmhd/rsolvers/hlld_dyn_grmhd.hpp':
         '3c8839bac21c96aea01adc1b6eacd0706c8e508d247b5b25e0045c6a55e4438c',
@@ -42,13 +55,52 @@ DIGESTS = {
 }
 
 
+_SOURCES = {}
+
+
+def load_sources(athenak=None, download=False):
+    """Find the three AthenaK files, check their digests, and say where they came from."""
+    if athenak is not None:
+        root = Path(athenak).expanduser().resolve()
+        where = 'AthenaK checkout at %s' % root
+        origin = ('read', 'from the AthenaK checkout at %s' % root)
+
+        def get(rel):
+            return (root / 'src' / rel).read_bytes()
+    elif not download and all((BUNDLED / rel).is_file() for rel in DIGESTS):
+        where = 'bundled copies in athenak/'
+        origin = ('read', 'from athenak/')
+
+        def get(rel):
+            return (BUNDLED / rel).read_bytes()
+    else:
+        where = 'downloaded from github.com/IAS-Astrophysics/athenak at %s' % REVISION[:7]
+        origin = ('download', 'from github.com/IAS-Astrophysics/athenak at %s' % REVISION[:7])
+
+        def get(rel):
+            with urllib.request.urlopen(RAW_URL % (REVISION, rel), timeout=60) as response:
+                return response.read()
+    for rel in DIGESTS:
+        try:
+            data = get(rel)
+        except OSError as err:          # includes urllib's URLError and HTTPError
+            sys.exit('Could not %s src/%s %s\n  (%s)\n'
+                     'Run the script from a clone of the example repository, which bundles the '
+                     'files in athenak/,\nor pass --athenak PATH, an AthenaK checkout at commit %s.'
+                     % (origin[0], rel, origin[1], err, REVISION))
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != DIGESTS[rel]:
+            sys.exit('src/%s (%s) differs from commit %s (sha256 %s).'
+                     % (rel, where, REVISION, digest))
+        _SOURCES[rel] = data.decode()
+    return where
+
+
 def read_checked(rel):
-    """Read an AthenaK file and check that it is the one from the tested commit."""
-    data = (ATHENAK / rel).read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != DIGESTS[rel]:
-        sys.exit('athenak/src/%s differs from commit %s (sha256 %s)' % (rel, REVISION, digest))
-    return data.decode()
+    """An AthenaK file from the tested commit (loaded and digest-checked on first use)."""
+    if not _SOURCES:
+        load_sources()
+    return _SOURCES[rel]
 
 
 def between(text, start, end):
@@ -281,12 +333,22 @@ def build_source():
 
 
 def main():
+    parser = argparse.ArgumentParser(description='Spurious mass flux from the AthenaK HLLD face '
+                                     'solver (pull request #808, commit %s).' % REVISION[:7])
+    parser.add_argument('--athenak', metavar='PATH',
+                        help='an AthenaK checkout at commit %s to take the source files from'
+                        % REVISION[:7])
+    parser.add_argument('--download', action='store_true',
+                        help='download the source files from GitHub even if bundled copies exist')
+    args = parser.parse_args()
     cxx = os.environ.get('CXX', 'g++')
     if shutil.which(cxx) is None:
         sys.exit('No C++ compiler found (tried %r); set CXX to a C++17 compiler.' % cxx)
+    where = load_sources(args.athenak, args.download)
     version = subprocess.run([cxx, '--version'], stdout=subprocess.PIPE,
                              universal_newlines=True).stdout.splitlines()[0]
     print('AthenaK HLLD face solver, pull request #808 at commit %s' % REVISION[:7])
+    print('Source files: %s (SHA-256 checked)' % where)
     print('Flat spacetime, ideal gas with Gamma = 4/3.  Compiler: %s\n' % version)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / 'face.cpp'
