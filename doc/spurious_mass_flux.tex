@@ -1,0 +1,211 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,mathpazo,booktabs}
+\usepackage{xcolor}
+\definecolor{linkblue}{rgb}{0.05,0.20,0.60}
+\usepackage[colorlinks=true,urlcolor=linkblue,linkcolor=linkblue,citecolor=linkblue]{hyperref}
+\hypersetup{pdfauthor={},pdftitle={A symmetric Riemann problem with a nonzero mass flux}}
+\newcommand{\code}[1]{\texttt{#1}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries A symmetric Riemann problem with a nonzero mass flux:\\[2pt]
+a spurious root in the HLLD solver of AthenaK pull request \#808}
+\end{center}
+
+\section*{Summary}
+
+Two identical magnetized states collide head-on at a face. By symmetry the mass and energy
+fluxes through the face vanish exactly. The HLLD face routine of AthenaK pull request \#808,
+compiled unchanged and evaluated in flat spacetime, returns a mass flux of $-0.194$, larger in
+magnitude than the incident mass flux $0.183$, and an energy flux of $-0.127$, without falling
+back to HLLE. Started from the pressure of the inverted HLL state instead of its own initial
+guess, the same routine returns zero to round-off. The pressure iteration converges to a
+spurious root whose two Alfv\'en speeds are in reverse order, $10^{-12}$ apart, and the
+acceptance test admits it as the degenerate case of a vanishing normal field, although
+$B^x=0.25$. The script \code{spurious\_mass\_flux.py} in this repository reproduces every number
+below with \code{python3 spurious\_mass\_flux.py}.
+
+\section{The code under test}
+
+The solver is \code{HLLD\_DYNGR} in \code{src/dyn\_grmhd/rsolvers/hlld\_dyn\_grmhd.hpp} of
+\href{https://github.com/IAS-Astrophysics/athenak/pull/808}{AthenaK pull request \#808}
+(``HLLD for DynGRMHD'', branch \code{tetrad-rebase}), at its head commit
+\href{https://github.com/IAS-Astrophysics/athenak/tree/d7479900753285ee572606957bea51a6ecee5a02}{\code{d747990}}
+(30 October 2026). As of 21 December 2026 the pull request is open and AthenaK's \code{main}
+branch contains no HLLD solver. The method is described by
+\href{https://doi.org/10.1103/gbdx-b934}{Fields, Wong \& Stone (2026, Phys.\ Rev.\ D 114, 123001)};
+equation numbers below refer to that paper. The routine and its two helper files are included
+in \code{athenak/} byte for byte (BSD 3-clause licence), and the script checks their SHA-256
+digests.
+
+In flat spacetime the routine's tetrad is the identity and the face is at rest. For a face
+normal to $x$ it proceeds as follows.
+\begin{enumerate}
+\item Fast magnetosonic speeds of the two states give the outer speeds $\lambda_L<0<\lambda_R$
+  and the HLL state and flux.
+\item The total pressure $P_{\rm tot}=P+b^2/2$ inside the Riemann fan is started from the
+  weighted average of Eq.~(11),
+  $P^{\rm avg}_{\rm tot}=[\lambda_R P_{{\rm tot},L}-\lambda_L P_{{\rm tot},R}]/(\lambda_R-\lambda_L)$,
+  or, if $(B^x)^2/P^{\rm avg}_{\rm tot}<10^{-2}$, from the $B^x=0$ solution, Eq.~(14).
+\item A secant iteration on $f(P_{\rm tot})=v^x_{cL}-v^x_{cR}$, the difference between the
+  contact speeds obtained from the left and the right, stops when $|f|<10^{-12}$ or after 15
+  iterations. Each evaluation builds the two Alfv\'en states, their speeds $\lambda_{aL}$ and
+  $\lambda_{aR}$, and the transverse field in the contact states, Eq.~(15),
+  \begin{equation}
+  B^k_c=\frac{[B^k(\lambda-v^x)+B^xv^k]_{aR}-[B^k(\lambda-v^x)+B^xv^k]_{aL}}
+             {\lambda_{aR}-\lambda_{aL}+\epsilon},\qquad \epsilon=10^{-12}.
+  \end{equation}
+\item The solution is rejected (HLLE is used) if the iteration did not converge, if the total
+  pressure exceeds either Alfv\'en-state value, or if $\lambda_{aL}\le\lambda_L$ or
+  $\lambda_{aR}\ge\lambda_R$. If the contact speed $v_c$ lies outside
+  $(\lambda_{aL},\lambda_{aR})$, the solution is rejected only if
+  $|\lambda_{aR}-\lambda_{aL}|>10^{-12}$; otherwise both Alfv\'en speeds are set to $v_c$ and the
+  solution is accepted. The source comments describe this branch as an ``edge case where lar
+  and lal are effectively the same due to very small Bx''.
+\item The flux is taken from the left or right Alfv\'en or contact state, according to where the
+  face (speed zero) lies in the fan.
+\end{enumerate}
+Section~II\,A of the paper states the admissibility test as
+$\lambda_L<\lambda_{aL}\le\lambda_c\le\lambda_{aR}<\lambda_R$.
+
+\section{The test problem}
+
+Take an ideal gas with $\Gamma=4/3$, units $c=1$, a face at $x=0$, and the states
+\begin{equation}
+\rho_L=\rho_R=1,\qquad P_L=P_R=0.1,\qquad
+\mathbf B_L=\mathbf B_R=(0.25,\,0.5,\,0),\qquad
+\mathbf v_L=-\mathbf v_R=(0.18,\,0,\,0).
+\end{equation}
+Each state moves towards the face with Lorentz factor $W=(1-0.18^2)^{-1/2}=1.0166$, so the
+incident mass flux on either side is $\rho W|v^x|=0.18299$.
+
+\paragraph{Expected result.} Spatial inversion through a point of the face,
+$\mathbf x\to-\mathbf x$, reverses every velocity and leaves the magnetic field, an axial vector,
+unchanged. It therefore maps the left state onto the right one and vice versa: the initial data
+are invariant. The normal components of the mass current $\rho u^x$ and of the energy current
+$T^{0x}$ change sign under the inversion. A solution of the Riemann problem with invariant data
+is itself invariant, so at the face
+\begin{equation}
+F_D=0,\qquad F_\tau=0
+\end{equation}
+exactly. This holds for the exact solution and for any approximate solver that respects the
+symmetry; HLLE does so exactly. (The momentum fluxes $T^{xx}$ and $T^{xy}$ are even under the
+inversion and are not constrained.)
+
+\section{Observed result}
+
+Table~\ref{tab:main} lists what the routine returns, compiled unchanged, and what the same
+routine returns when the only change is its initial pressure, taken instead from the HLL state.
+For these states the HLL momentum vanishes, so the HLL state is at rest and its total pressure
+is exact: $P^{\rm HLL}_{\rm tot}=(\Gamma-1)(\tau_{\rm HLL}-B^2_{\rm HLL}/2)+B^2_{\rm HLL}/2$.
+Mignone, Ugliano \& Bodo (2009) recommend starting from this state.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & start from Eq.~(11) & start from the HLL state\\
+ & (code as is) & (only change)\\
+\midrule
+initial $P_{\rm tot}$ & 0.25220 & 0.38703\\
+accepted root $P_{\rm tot}$ & 0.23457 & 0.49946\\
+residual $|f|$ & $4.0\times10^{-16}$ & $1.1\times10^{-16}$\\
+$\lambda_{aL}$ & $+4.27\times10^{-13}$ & $-0.158$\\
+$\lambda_{aR}$ & $-4.27\times10^{-13}$ & $+0.158$\\
+$B^y_c$ in the trial contact state & $+1.31\times10^{12}$ & $0.626$\\
+density of the right trial contact state & $-4.55\times10^{11}$ & $1.31$\\
+fallback to HLLE & no & no\\
+\midrule
+mass flux $F_D$ (expected 0) & $\mathbf{-0.19411}$ & $-9.9\times10^{-17}$\\
+energy flux $F_\tau$ (expected 0) & $\mathbf{-0.12738}$ & $-2.0\times10^{-13}$\\
+\bottomrule
+\end{tabular}
+\caption{The symmetric collision at $v=0.18$. The left column is the unchanged routine.}
+\label{tab:main}
+\end{table}
+
+The error is not confined to one speed or to exact symmetry:
+\begin{itemize}
+\item collision speeds $0.17$ and $0.19$ give $F_D=-0.1931$ and $-0.1950$, again without
+  fallback; $0.10$ gives $F_D\approx10^{-14}$, and at $0.20$ the routine falls back to HLLE
+  and returns zero;
+\item changing the right density to $1-10^{-6}$ or $1+10^{-6}$ gives $F_D=+0.1941$ or
+  $-0.1941$: the returned mass flux jumps by $0.39$, twice the incident flux, under a
+  perturbation of one part in $10^6$.
+\end{itemize}
+A control with 128 random faces whose left and right states are identical returns the exact
+physical flux to $5\times10^{-13}$, so the adapter around the routine is correct.
+
+\section{Why the solver returns this flux}
+
+The residual $f$ is the difference of two contact speeds. It vanishes at the physical root,
+$P_{\rm tot}=0.49946$, where the Alfv\'en speeds are $\pm0.158$. It also vanishes, to
+$4\times10^{-16}$, at $P_{\rm tot}=0.23457$, where the two Alfv\'en speeds nearly coincide and
+are in reverse order: $\lambda_{aR}-\lambda_{aL}=-8.5\times10^{-13}$. There the denominator of
+Eq.~(15) is $\lambda_{aR}-\lambda_{aL}+\epsilon=1.5\times10^{-13}$, so the transverse field of the
+trial contact state is $10^{12}$ and its density is negative. Started from Eq.~(11), the secant
+iteration converges to this second root. Mignone, Ugliano \& Bodo (2009, after their Eq.~54)
+warn that the root equation ``may have, in general, more than one solution'' and that the
+ordering conditions help to select the right one.
+
+The acceptance test then fails to reject the root. The contact speed is zero, which is not
+inside $(\lambda_{aL},\lambda_{aR})$ because the two speeds are reversed. Since they differ by
+less than $10^{-12}$, the routine takes the branch meant for a vanishing normal field, sets both
+Alfv\'en speeds to the contact speed, and accepts the solution. No fallback is counted. With the
+face at speed zero, the flux is taken from the right Alfv\'en state,
+$F=F_R+\lambda_R(U_{aR}-U_R)$, whose mass component is $-0.194$. The normal field here is
+$B^x=0.25$, with $(B^x)^2/P^{\rm avg}_{\rm tot}=0.25$, far from the degenerate case the branch is
+meant for; the ordering test stated in the paper would reject the pair.
+
+\section{Scope}
+
+The test isolates one face with prescribed states: flat spacetime, an ideal gas, no
+reconstruction, time stepping, constrained transport or first-order flux correction. It shows
+that the acceptance logic admits reversed Alfv\'en speeds at finite $B^x$ and that the routine
+then returns fluxes that violate an exact symmetry by more than the incident flux. It says
+nothing about how often such states arise in production simulations, or whether the revision
+used for the published runs differs from the public one.
+
+A fix would need to reject a reversed pair unless the normal field is small, for example by
+testing $(B^x)^2$ against $P_{\rm tot}$ rather than the separation of the speeds alone, or by
+requiring a positive density in the contact states before they are used; starting from the HLL
+state or bracketing the root would avoid this particular root.
+
+\section{Reproducing the result}
+
+\begin{verbatim}
+python3 spurious_mass_flux.py
+\end{verbatim}
+needs Python~3.6 or later and a C++17 compiler (\code{g++} by default; set \code{CXX} to use
+another). The script checks the digests of the three AthenaK files, extracts
+\code{HLLD\_DYNGR} and the helpers it calls without changing them, and adds a short adapter that
+supplies the AthenaK types and functions they use (a flat metric, a $\Gamma=4/3$ ideal gas,
+single-face array views). A second, instrumented copy of the routine records the values in
+Table~\ref{tab:main} and can be started from the HLL state; the script checks that this copy
+returns exactly what the unchanged routine returns. The program is built with \code{-O0} and
+\code{-O2}, and the two outputs are compared. The expected output is in
+\code{expected\_output.txt}.
+
+\section*{References}
+
+{\raggedright
+\begin{itemize}
+\item J. Fields, G. N. Wong \& J. M. Stone, \emph{Implementation of a five-wave approximate
+  Riemann solver for general relativistic magnetohydrodynamics in AthenaK}, Phys.\ Rev.\ D
+  \textbf{114}, 123001 (2026), \href{https://doi.org/10.1103/gbdx-b934}{doi:10.1103/gbdx-b934},
+  \href{https://arxiv.org/abs/2609.06150}{arXiv:2609.06150}.
+\item A. Mignone, M. Ugliano \& G. Bodo, \emph{A five-wave Harten--Lax--van Leer Riemann solver
+  for relativistic magnetohydrodynamics}, MNRAS \textbf{393}, 1141 (2009),
+  \href{https://doi.org/10.1111/j.1365-2966.2008.14221.x}{doi:10.1111/j.1365-2966.2008.14221.x}.
+\item AthenaK pull request \#808, \emph{HLLD for DynGRMHD},
+  \url{https://github.com/IAS-Astrophysics/athenak/pull/808}.
+\end{itemize}
+\par}
+
+\end{document}

@@ -1,0 +1,31 @@
+AthenaK HLLD face solver, pull request #808 at commit d747990
+Flat spacetime, ideal gas with Gamma = 4/3.  Compiler: g++ (GCC) 8.5.0 20210514 (Red Hat 8.5.0-31)
+
+[1] Control: 128 random faces with identical left and right states
+    largest |returned flux - exact flux| = 4.7e-13
+
+[2] Symmetric collision: rho = 1, P = 0.1, B = (0.25, 0.5, 0), v_x = +0.18 (left), -0.18 (right)
+    By inversion symmetry the mass flux F_D and the energy flux F_tau vanish exactly.
+    Incident mass flux on either side: rho W |v| = 0.18299
+
+    initial total pressure                 start      root      |f|  lambda_aL  lambda_aR     B_c^y      D_cR        F_D      F_tau  HLLE?
+    Eq. (11), as in the code             0.25220   0.23457  4.0e-16  4.268e-13 -4.268e-13  1.31e+12 -4.55e+11   -0.19411   -0.12738     no
+    inverted HLL state (only change)     0.38703   0.49946  1.1e-16 -1.584e-01  1.584e-01  6.26e-01  1.31e+00   -9.9e-17   -2.0e-13     no
+    contact speed v_c at the root (the face moves at 0): +0.00e+00 (Eq. 11 start), +0.00e+00 (HLL start)
+
+[3] Other collision speeds, routine unchanged:
+    v = 0.10   F_D = -1.24e-14    F_tau = -1.7e-13     HLLE fallback: no
+    v = 0.17   F_D = -0.1931      F_tau = -0.1242      HLLE fallback: no
+    v = 0.18   F_D = -0.1941      F_tau = -0.1274      HLLE fallback: no
+    v = 0.19   F_D = -0.195       F_tau = -0.1306      HLLE fallback: no
+    v = 0.20   F_D = +0           F_tau = +0           HLLE fallback: yes
+
+[4] Right-state density changed by 1e-6, routine unchanged:
+    rho_R = 1 -1e-06   F_D = +0.1941      HLLE fallback: no
+    rho_R = 1 +1e-06   F_D = -0.1941      HLLE fallback: no
+
+RESULT: expected F_D = 0; the unchanged routine returns F_D = -0.19411 (106% of the incident 0.18299)
+        without a fallback to HLLE; started from the inverted HLL state the same routine returns -9.9e-17.
+
+Built with -O0 and -O2: identical output.
+Spurious mass flux reproduced.
